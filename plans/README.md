@@ -42,7 +42,7 @@ pinned to 0.1.1 or `--ignore-rust-version`, see 002).
 | 17 | 017 | Setup actions (host tasks with questions, QR codes, progress) and value suggestions by domain in the setup screens (wuphf 062, 063) | P1 | M–L | 015 | `v0.14.0`, `go/v0.14.0` | DONE |
 | 18 | 018 | Data pages: host-defined list, detail, confirm, question and choice screens fed by a `DataSource`, and where the panel was opened (`Viewer.context`) (wuphf 074–077) | P1 | M–L | `v0.16.1` | `v0.17.0`, `go/v0.17.0` | DONE |
 | 19 | 019 | Reference questions page through every candidate (◀ / ▶, chosen ones ✅ / 🔘), a typed name that matches several is a search, and single references are picked from candidates (wuphf 082) | P1 | S–M | `v0.17.0` | `v0.18.0` | DONE |
-| 20 | 020 | The panel previews a change before storing it: a host hook (`Panel::preview`) describes a `Set`, shown with 💾 Save / ✖️ Cancel (wuphf 099) | P1 | S | `v0.18.0` | `v0.19.0` | DONE |
+| 20 | 020 | The panel previews a change before storing it: a host hook (`Panel::preview`) describes a `Set`, shown with 💾 Save / ✖️ Cancel; `SettingsStore::candidate` (wuphf 099) | P1 | S | `v0.18.0` | `v0.19.0`, `v0.19.1` | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
@@ -865,5 +865,12 @@ each is marked in its plan):
   - **Breaking**: `Action` gains a variant. No proto or Go change.
   - Tests: panel +4 (a typed answer with Save and Cancel, an undescribed
     change stored at once, a refused value not previewed, a pick and a saved
-    draft), and tokens round-trip `Confirm`. Workspace tests (211), clippy
+    draft), and tokens round-trip `Confirm`. Workspace tests (210), clippy
     and fmt are clean.
+
+- **`v0.19.1` (2026-12-04), plan 020, for wuphf 099.**
+  `SettingsStore::candidate(key, value)` returns the snapshot `set` would
+  publish, storing nothing, or `set`'s error. A preview handler needs it to
+  compare the configuration before and after a change. `check` now
+  delegates to it. The store's check test also covers `candidate`.
+  Additive.

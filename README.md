@@ -299,9 +299,12 @@ settings: typed, picked, cleared, or a saved draft. For a field of a form,
 the key and value are the form's. The handler is asked only when the store
 would take the value. It returns the text to show, or `None` to store the
 value at once. The panel then shows the setting's title and that text, with
-💾 Save, which stores the value without asking again, and ✖️ Cancel. A host
-CLI can show the same preview by reading a `set` value with
-`botconf::parse_value`. A front end needs nothing new.
+💾 Save, which stores the value without asking again, and ✖️ Cancel. To
+work out what would change, a handler can call
+`SettingsStore::candidate(key, value)`. It returns the settings exactly as
+`set` would make them current, and stores nothing. A host CLI can show the
+same preview by reading a `set` value with `botconf::parse_value`. A front
+end needs nothing new.
 
 Data pages are screens the host defines from its own data (a database, a
 health report), next to the settings. Register a `DataSource` with

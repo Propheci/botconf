@@ -498,6 +498,13 @@ async fn check_validates_without_storing() {
         Err(SettingsError::UnknownKey(_))
     ));
 
+    // The candidate is the configuration `set` would make current.
+    let candidate = store.candidate("greeting", json!("hello")).await.unwrap();
+    assert_eq!(candidate.config.greeting, "hello");
+    assert_eq!(candidate.overrides().len(), 1);
+    let refused = store.candidate("greeting", json!("")).await.unwrap_err();
+    assert_eq!(refused.to_string(), set.to_string());
+
     // Nothing stored, published or changed.
     assert_eq!(store.current().config.greeting, "hi");
     assert!(store.current().overrides().is_empty());

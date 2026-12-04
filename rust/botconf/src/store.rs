@@ -510,8 +510,16 @@ impl<S: Schema> SettingsStore<S> {
     /// or publishing anything: the configuration is built exactly as
     /// [`Self::set`] would build it, and the same error is returned.
     pub async fn check(&self, key: &str, value: Value) -> Result<(), SettingsError> {
+        self.candidate(key, value).await.map(drop)
+    }
+
+    /// The settings as they would be after [`Self::set`] stored `value` at
+    /// `key`, without storing or publishing anything, or the error `set`
+    /// would return: e.g. for a host to preview what a change would do.
+    pub async fn candidate(&self, key: &str, value: Value) -> Result<Snapshot<S>, SettingsError> {
         let registry = self.write_lock.lock().await;
-        self.prepare(&registry, key, |_| Ok(value)).map(drop)
+        self.prepare(&registry, key, |_| Ok(value))
+            .map(|prepared| prepared.snapshot)
     }
 
     async fn modify(

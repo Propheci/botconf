@@ -67,6 +67,14 @@ the value.
 **Breaking**: `Action` gains a variant. No proto or Go change: the preview
 is an ordinary screen, and tokens are opaque to renderers.
 
+6. **`SettingsStore::candidate(key, value)`** (added in `v0.19.1`, while
+   wiring wuphf). It returns the `Snapshot` that `set` would publish,
+   storing nothing, or `set`'s error. A preview needs it to compare the
+   configuration before and after a change, for example to count the
+   topics a template would rename. Without it, a host would re-implement
+   key resolution: entry names such as `whatsapp:1@s.whatsapp.net` hold
+   dots. `check` is now `candidate` with the snapshot dropped.
+
 ## Tests
 
 - A typed answer to a previewed key shows the preview, the title and the
