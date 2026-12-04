@@ -482,6 +482,21 @@ pub struct ActionCall {
 pub type ActionHandler =
     Arc<dyn Fn(ActionCall) -> BoxFuture<'static, Result<String, String>> + Send + Sync>;
 
+/// A change the panel is about to store, for the host's preview (see
+/// [`Panel::preview`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreviewCall {
+    /// The key the value is stored at: a form's, for a field of a form.
+    pub key: String,
+    /// The value stored there: the whole form, for a field of a form.
+    pub value: Value,
+    /// Who is changing it (the viewer's actor).
+    pub actor: Option<String>,
+}
+
+/// Describes what storing a change would do, or `None` to store it at once.
+pub type Previewer = Arc<dyn Fn(PreviewCall) -> BoxFuture<'static, Option<String>> + Send + Sync>;
+
 /// The current time, in milliseconds since the Unix epoch.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -494,6 +509,7 @@ pub struct Panel<S: Schema> {
     section_note: Option<SectionNote<S>>,
     section_actions: Option<SectionActions<S>>,
     on_action: Option<ActionHandler>,
+    preview: Option<Previewer>,
     stored_label: String,
     clock: Clock,
     /// The host's data pages, behind an entry button on the home screen.
@@ -520,6 +536,7 @@ impl<S: Schema> Panel<S> {
             section_note: None,
             section_actions: None,
             on_action: None,
+            preview: None,
             stored_label: "changed at runtime ✏️".into(),
             clock: Arc::new(system_now),
             data: None,
@@ -599,6 +616,21 @@ impl<S: Schema> Panel<S> {
         + 'static,
     ) -> Self {
         self.on_action = Some(Arc::new(handler));
+        self
+    }
+
+    /// Previews a change before it is stored: when `previewer` describes it,
+    /// the panel shows that text with 💾 Save / ✖️ Cancel instead of storing
+    /// the value, and stores it on 💾 Save without asking again. Asked for
+    /// every value set on the stored settings (typed, picked, cleared, or a
+    /// saved draft) that the store would take; not for list items, resets
+    /// or deletions.
+    #[must_use]
+    pub fn preview(
+        mut self,
+        previewer: impl Fn(PreviewCall) -> BoxFuture<'static, Option<String>> + Send + Sync + 'static,
+    ) -> Self {
+        self.preview = Some(Arc::new(previewer));
         self
     }
 

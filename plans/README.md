@@ -42,6 +42,7 @@ pinned to 0.1.1 or `--ignore-rust-version`, see 002).
 | 17 | 017 | Setup actions (host tasks with questions, QR codes, progress) and value suggestions by domain in the setup screens (wuphf 062, 063) | P1 | M–L | 015 | `v0.14.0`, `go/v0.14.0` | DONE |
 | 18 | 018 | Data pages: host-defined list, detail, confirm, question and choice screens fed by a `DataSource`, and where the panel was opened (`Viewer.context`) (wuphf 074–077) | P1 | M–L | `v0.16.1` | `v0.17.0`, `go/v0.17.0` | DONE |
 | 19 | 019 | Reference questions page through every candidate (◀ / ▶, chosen ones ✅ / 🔘), a typed name that matches several is a search, and single references are picked from candidates (wuphf 082) | P1 | S–M | `v0.17.0` | `v0.18.0` | DONE |
+| 20 | 020 | The panel previews a change before storing it: a host hook (`Panel::preview`) describes a `Set`, shown with 💾 Save / ✖️ Cancel (wuphf 099) | P1 | S | `v0.18.0` | `v0.19.0` | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) |
 REJECTED (with one-line rationale).
@@ -840,3 +841,29 @@ each is marked in its plan):
     test rewritten, and tokens round-trip the new actions. The toy's rooms
     are now 20, its chats 3, and its route form has a room field.
     Workspace tests and clippy are clean.
+
+- **`v0.19.0` (2026-12-04), plan 020, for wuphf 099.** The panel can show
+  what a change would do before storing it. A topic-name template in wuphf
+  renames every matching mirror topic, so the owner wants to see the effect
+  first.
+  - `Panel::preview(handler)`: the handler takes a `PreviewCall { key,
+    value, actor }` and returns the text to show, or `None` to store at
+    once.
+    - It is asked for every `Set` on the stored settings: a typed answer, a
+      pick, a cleared value, a saved draft. It is asked only after
+      `SettingsStore::check` takes the value, so a refused value still gets
+      the store's error.
+    - For a field of a form, the key and value are the form's.
+    - List items, resets, deletions and reloads are not previewed.
+  - The preview screen shows the setting's title in bold, then the host's
+    text, with 💾 Save and ✖️ Cancel. The notice is "👀 Not saved yet:
+    check, then 💾 Save".
+  - `Action::Confirm(Target, Value)`, encoded `C:<target>:<value>`, stores
+    the value without asking again. It usually rides in a stored handle.
+  - Host CLIs preview with `botconf::parse_value`, the same reading `set`
+    uses. botconf's `cli` module does not change.
+  - **Breaking**: `Action` gains a variant. No proto or Go change.
+  - Tests: panel +4 (a typed answer with Save and Cancel, an undescribed
+    change stored at once, a refused value not previewed, a pick and a saved
+    draft), and tokens round-trip `Confirm`. Workspace tests (211), clippy
+    and fmt are clean.

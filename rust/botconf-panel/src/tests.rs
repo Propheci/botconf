@@ -10,8 +10,8 @@ use botconf::{DynamicSection, Kind, RuntimeSetting};
 use serde_json::{Value, json};
 
 use crate::{
-    Action, ActionCall, Ask, AskKind, Input, Limits, Page, Panel, PanelError, Question, Reaction,
-    Screen, SectionAction, SettingQuestion, Target,
+    Action, ActionCall, Ask, AskKind, Input, Limits, Page, Panel, PanelError, PreviewCall,
+    Question, Reaction, Screen, SectionAction, SettingQuestion, Target,
     testing::{FLAVOURS, FakeNames, LIMITS, Toy, panel, viewer},
     tokens::{HANDLE_LEN, MemoryTokenStore},
 };
@@ -1362,5 +1362,130 @@ async fn a_long_action_takes_a_stored_handle() {
     assert_eq!(
         press(&panel, &token).await.notice.as_deref(),
         Some("ran 80")
+    );
+}
+
+/// A panel whose host previews `greeting`, `alerts_chat` and the routes,
+/// recording every call.
+async fn previewing() -> (Panel<Toy>, Arc<std::sync::Mutex<Vec<PreviewCall>>>) {
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let panel = panel().await.preview({
+        let calls = Arc::clone(&calls);
+        move |call| {
+            calls.lock().unwrap().push(call.clone());
+            let previewed = ["greeting", "alerts_chat"].contains(&call.key.as_str())
+                || call.key.starts_with("routes.");
+            Box::pin(async move { previewed.then(|| format!("Would store {}", call.value)) })
+        }
+    });
+    (panel, calls)
+}
+
+#[tokio::test]
+async fn a_previewed_answer_is_stored_on_save_only() {
+    let (panel, calls) = previewing().await;
+    let greeting = target(&panel, "greeting");
+
+    let shown = answer(&panel, greeting.clone(), AskKind::Value, typed("hello"))
+        .await
+        .unwrap();
+    assert_eq!(shown.notice.as_deref(), Some(crate::press::PREVIEWED));
+    assert!(shown.change.is_none());
+    assert_eq!(value(&panel, "greeting"), Some(Value::Null));
+    let preview = shown.screen.unwrap();
+    let title = {
+        let catalog = panel.store().catalog();
+        catalog
+            .live()
+            .find(|(_, entry)| entry.key == "greeting")
+            .unwrap()
+            .1
+            .title
+            .clone()
+    };
+    assert_eq!(preview.text.0[0], crate::Span::bold(title));
+    assert!(
+        text(&preview).ends_with("Would store \"hello\""),
+        "{}",
+        text(&preview)
+    );
+    assert_eq!(labels(&preview), ["💾 Save", "✖️ Cancel"]);
+    assert_eq!(
+        calls.lock().unwrap().as_slice(),
+        [PreviewCall {
+            key: "greeting".into(),
+            value: json!("hello"),
+            actor: Some("1".into()),
+        }]
+    );
+
+    // 💾 Save stores it as shown, without asking the host again.
+    let saved = press(&panel, &find(&preview, "💾 Save")).await;
+    assert!(saved.change.is_some());
+    assert_eq!(saved.notice.as_deref(), Some("✅ Saved"));
+    assert_eq!(value(&panel, "greeting"), Some(json!("hello")));
+    assert_eq!(calls.lock().unwrap().len(), 1);
+
+    // ✖️ Cancel leaves the stored value.
+    let shown = answer(&panel, greeting, AskKind::Value, typed("bye"))
+        .await
+        .unwrap();
+    let cancelled = press(&panel, &find(&shown.screen.unwrap(), "✖️ Cancel")).await;
+    assert!(cancelled.change.is_none());
+    assert_eq!(value(&panel, "greeting"), Some(json!("hello")));
+}
+
+#[tokio::test]
+async fn a_change_the_host_does_not_describe_is_stored_at_once() {
+    let (panel, calls) = previewing().await;
+    let token = Action::Pick(target(&panel, "level"), 0).encode();
+    let picked = press(&panel, &token).await;
+    assert!(picked.change.is_some());
+    assert_eq!(picked.notice.as_deref(), Some("✅ Saved"));
+    assert!(value(&panel, "level").is_some());
+    assert_eq!(calls.lock().unwrap()[0].key, "level");
+}
+
+#[tokio::test]
+async fn a_refused_value_is_not_previewed() {
+    let (panel, calls) = previewing().await;
+    let token = Action::PickRef(target(&panel, "alerts_chat"), json!("not a chat")).encode();
+    let error = panel
+        .press(&token, &viewer(&FakeNames, &LIMITS))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, PanelError::Rejected(_)), "{error:?}");
+    assert!(calls.lock().unwrap().is_empty());
+    assert_eq!(value(&panel, "alerts_chat"), Some(Value::Null));
+}
+
+#[tokio::test]
+async fn picks_and_saved_drafts_are_previewed_with_what_they_store() {
+    let (panel, calls) = previewing().await;
+
+    let token = Action::PickRef(target(&panel, "alerts_chat"), json!(-100)).encode();
+    let preview = press_screen(&panel, &token).await;
+    assert!(
+        text(&preview).ends_with("Would store -100"),
+        "{}",
+        text(&preview)
+    );
+    assert_eq!(value(&panel, "alerts_chat"), Some(Value::Null));
+    press(&panel, &find(&preview, "💾 Save")).await;
+    assert_eq!(value(&panel, "alerts_chat"), Some(json!(-100)));
+
+    // A draft's 💾 Save previews the whole entry at the entry's key.
+    let draft = new_route(&panel, "r1").await.screen.unwrap();
+    let draft = fill_in(&panel, &draft, "X", "1").await;
+    let preview = press_screen(&panel, &find(&draft, "💾 Save")).await;
+    assert_eq!(value(&panel, "routes.r1"), None);
+    let call = calls.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(call.key, "routes.r1");
+    assert_eq!(call.value, json!({"kind": "a", "x": "1"}));
+    let saved = press(&panel, &find(&preview, "💾 Save")).await;
+    assert!(saved.change.is_some());
+    assert_eq!(
+        value(&panel, "routes.r1"),
+        Some(json!({"kind": "a", "x": "1"}))
     );
 }

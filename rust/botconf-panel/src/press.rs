@@ -5,11 +5,13 @@ use serde_json::Value;
 use botconf::{Catalog, Choices, Kind, Schema, SettingsError};
 
 use crate::{
-    ActionCall, Input, Panel, PanelError, Question, Reaction, Screen, SettingQuestion, Viewer,
+    ActionCall, Input, Panel, PanelError, PreviewCall, Question, Reaction, Screen, SettingQuestion,
+    Viewer,
     edit::{self, Edit},
     input::Unread,
+    screens::btn,
     setting::Setting,
-    text::Text,
+    text::{Span, Text},
     token::{Action, Browse, Page, Target},
     tokens::Redeemed,
 };
@@ -23,6 +25,8 @@ const NOT_OFFERED: &str = "This action is no longer offered";
 const NO_ACTIONS: &str = "This panel runs no actions";
 /// Shown when a new entry opens a draft.
 pub(crate) const FILL_IN: &str = "📝 Fill in the fields, then 💾 Save";
+/// Shown with a preview, until 💾 Save.
+pub(crate) const PREVIEWED: &str = "👀 Not saved yet: check, then 💾 Save";
 
 /// Why a button can't do what it says.
 enum Problem {
@@ -143,6 +147,19 @@ impl<S: Schema> Panel<S> {
                     .filter(|setting| setting.field.is_none())
                     .ok_or_else(|| PanelError::Rejected(GONE.into()))?;
                 let edit = Edit::Set(setting.key(), value);
+                let page = Page::Setting(target);
+                if let Some(preview) = self.previewed(&edit, &page, viewer).await {
+                    return Ok(preview);
+                }
+                self.apply(edit, &page, viewer, |error| format!("❌ {error}"))
+                    .await
+            }
+            Action::Confirm(target, value) => {
+                // After its preview: stored as shown, without asking again.
+                let catalog = self.store.catalog();
+                let setting = Setting::resolve(&catalog, &target)
+                    .ok_or_else(|| PanelError::Rejected(GONE.into()))?;
+                let edit = Edit::Set(setting.key(), value);
                 self.apply(edit, &Page::Setting(target), viewer, |error| {
                     format!("❌ {error}")
                 })
@@ -163,6 +180,9 @@ impl<S: Schema> Panel<S> {
                 };
                 if let Some(draft) = self.draft_instead(&edit, &page, viewer).await {
                     return Ok(draft);
+                }
+                if let Some(preview) = self.previewed(&edit, &page, viewer).await {
+                    return Ok(preview);
                 }
                 self.apply(edit, &page, viewer, |error| format!("❌ {error}"))
                     .await
@@ -398,6 +418,51 @@ impl<S: Schema> Panel<S> {
         })
     }
 
+    /// The host's preview to show instead of applying `edit` (see
+    /// [`Panel::preview`]), when `edit` sets a value the store would take and
+    /// the host describes it: 💾 Save stores it as shown, ✖️ Cancel goes back
+    /// to `page`.
+    pub(crate) async fn previewed(
+        &self,
+        edit: &Edit,
+        page: &Page,
+        viewer: &Viewer<'_>,
+    ) -> Option<Reaction<S>> {
+        let previewer = self.preview.clone()?;
+        let (Edit::Set(key, value), Page::Setting(target)) = (edit, page) else {
+            return None;
+        };
+        // A refused value gets the store's error, not a preview of it.
+        self.store.check(key, value.clone()).await.ok()?;
+        let described = previewer(PreviewCall {
+            key: key.clone(),
+            value: value.clone(),
+            actor: viewer.actor.clone(),
+        })
+        .await?;
+        let title = {
+            let catalog = self.store.catalog();
+            Setting::resolve(&catalog, target)?.title()
+        };
+        let mut text = Text::new();
+        text.push(Span::bold(title))
+            .push_plain(format!("\n\n{described}"));
+        let rows = vec![
+            vec![btn(
+                "💾 Save",
+                Action::Confirm(target.clone(), value.clone()),
+            )],
+            vec![btn("✖️ Cancel", Action::open(page.clone()))],
+        ];
+        Some(Reaction {
+            notice: Some(PREVIEWED.into()),
+            ..Reaction::screen(Screen {
+                text,
+                rows: self.issue_rows(rows, viewer.limits).await,
+            })
+        })
+    }
+
     /// The user answered `question`.
     pub async fn answer(
         &self,
@@ -463,6 +528,9 @@ impl<S: Schema> Panel<S> {
             Ok((edit, page)) => {
                 if let Some(draft) = self.draft_instead(&edit, &page, viewer).await {
                     return Ok(draft);
+                }
+                if let Some(preview) = self.previewed(&edit, &page, viewer).await {
+                    return Ok(preview);
                 }
                 self.apply(edit, &page, viewer, |error| error.to_string())
                     .await
@@ -605,6 +673,7 @@ impl<S: Schema> Panel<S> {
             | Action::Close
             | Action::InDraft { .. }
             | Action::SaveDraft(..)
+            | Action::Confirm(..)
             | Action::Run(..)
             | Action::DataPress(..)
             | Action::DataDo(..) => unreachable!("handled by press"),

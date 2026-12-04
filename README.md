@@ -292,6 +292,17 @@ the section, the action and the viewer's actor. Its text becomes the press's
 notice (`❌ <text>` for an error) and the section is redrawn; a press on an
 action the section no longer offers is stale. A front end needs nothing new.
 
+Previews show what a change would do before it is stored. Register an
+async handler with `Panel::preview`. It is given a `PreviewCall { key,
+value, actor }` for each value the panel is about to set on the stored
+settings: typed, picked, cleared, or a saved draft. For a field of a form,
+the key and value are the form's. The handler is asked only when the store
+would take the value. It returns the text to show, or `None` to store the
+value at once. The panel then shows the setting's title and that text, with
+💾 Save, which stores the value without asking again, and ✖️ Cancel. A host
+CLI can show the same preview by reading a `set` value with
+`botconf::parse_value`. A front end needs nothing new.
+
 Data pages are screens the host defines from its own data (a database, a
 health report), next to the settings. Register a `DataSource` with
 `Panel::data(entry_title, source)`: the home screen gains an `entry_title ›`
