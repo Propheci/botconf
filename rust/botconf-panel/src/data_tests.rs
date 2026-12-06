@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use futures::future::BoxFuture;
 
 use crate::{
-    ActOutcome, Context, DataAction, DataActionKind, DataChoice, DataInput, DataItem, DataPage,
-    DataSource, DataViewer, Input, InputKind, Page, Paging, Panel, PanelError, Question, Screen,
-    Text,
+    ActOutcome, CommandAnswer, CommandReply, Context, DataAction, DataActionKind, DataChoice,
+    DataInput, DataItem, DataPage, DataSource, DataViewer, Input, InputKind, Page, Paging, Panel,
+    PanelError, Question, Screen, Text,
     testing::{FakeNames, LIMITS, Toy, panel, viewer},
 };
 
@@ -23,6 +23,8 @@ type Calls = Arc<Mutex<Vec<(String, String, Option<DataInput>)>>>;
 struct Fake {
     calls: Calls,
     gone: Arc<Mutex<bool>>,
+    /// The panel commands offered to [`DataSource::command`].
+    commands: Arc<Mutex<Vec<String>>>,
 }
 
 impl Fake {
@@ -146,6 +148,24 @@ impl DataSource for Fake {
         context: &'a Context,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move { (context.chat == "c1").then(|| "list?p=0".to_string()) })
+    }
+
+    fn command<'a>(
+        &'a self,
+        _viewer: &'a DataViewer,
+        args: &'a str,
+    ) -> BoxFuture<'a, Option<Result<CommandAnswer, String>>> {
+        Box::pin(async move {
+            self.commands.lock().unwrap().push(args.into());
+            match args.split_once(' ').map_or(args, |(word, _)| word) {
+                "items" => Some(Ok(CommandAnswer::Open("list?p=0".into()))),
+                "hello" => Some(Ok(CommandAnswer::Message(Text::plain(format!(
+                    "hi: {args}"
+                ))))),
+                "broken" => Some(Err("it broke".into())),
+                _ => None,
+            }
+        })
     }
 }
 
@@ -403,6 +423,66 @@ async fn the_panel_opens_on_the_page_about_where_it_was_opened() {
 
     viewer.context = None;
     assert_eq!(panel.open(&viewer).await, home);
+}
+
+async fn command(panel: &Panel<Toy>, args: &str) -> CommandReply<Toy> {
+    panel
+        .command_text(args, &viewer(&FakeNames, &LIMITS))
+        .await
+        .unwrap()
+}
+
+fn reply_text(reply: CommandReply<Toy>) -> String {
+    match reply {
+        CommandReply::Text { text, .. } => text.to_plain(),
+        CommandReply::Panel(screen) => panic!("a panel, not a reply: {screen:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_command_the_data_source_takes_opens_its_page_or_replies() {
+    let (panel, fake) = data_panel().await;
+    match command(&panel, "  items  ").await {
+        CommandReply::Panel(screen) => assert!(screen.text.to_plain().contains("25 items")),
+        reply => panic!("expected the list page, got {reply:?}"),
+    }
+    assert_eq!(
+        reply_text(command(&panel, "hello there").await),
+        "hi: hello there"
+    );
+    assert_eq!(reply_text(command(&panel, "broken").await), "❌ it broke");
+    assert_eq!(
+        fake.commands.lock().unwrap().as_slice(),
+        ["items", "hello there", "broken"]
+    );
+}
+
+#[tokio::test]
+async fn a_command_the_data_source_leaves_gets_the_usage() {
+    let (panel, _) = data_panel().await;
+    let text = reply_text(command(&panel, "nothing").await);
+    assert!(
+        text.starts_with("❌ unknown subcommand `nothing`"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn the_panels_own_subcommands_never_reach_the_data_source() {
+    let (panel, fake) = data_panel().await;
+    for args in ["", "help", "list", "get", "reload"] {
+        command(&panel, args).await;
+    }
+    assert!(fake.commands.lock().unwrap().is_empty());
+    // Every own verb is one the parser knows.
+    for verb in crate::command::OWN_VERBS {
+        if let Err(problem) = crate::command::parse_action(verb) {
+            assert!(
+                !problem.starts_with("unknown subcommand"),
+                "{verb}: {problem}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

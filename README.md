@@ -70,22 +70,22 @@ not from crates.io or a Go proxy release:
 # SeaORM), `cli` (a clap subcommand to view and change the settings),
 # `derive` (`#[derive(Describe)]`, see "Describing the config file") and
 # `export` (back up and restore the settings, see "Backups").
-botconf = { git = "https://github.com/propheci/botconf", tag = "v0.16.0", features = ["cli", "derive", "sea-orm"] }
+botconf = { git = "https://github.com/propheci/botconf", tag = "v0.20.0", features = ["cli", "derive", "sea-orm"] }
 # An offline setup screen (ratatui) over the config file's description.
-botconf-tui = { git = "https://github.com/propheci/botconf", tag = "v0.16.0" }
+botconf-tui = { git = "https://github.com/propheci/botconf", tag = "v0.20.0" }
 # The settings panel engine, for writing a front end. Feature: `sea-orm`
 # (keep the handles of long buttons in a SQL table).
-botconf-panel = { git = "https://github.com/propheci/botconf", tag = "v0.16.0" }
+botconf-panel = { git = "https://github.com/propheci/botconf", tag = "v0.20.0" }
 # A Telegram settings panel (teloxide) over a botconf store, drawn by the
 # engine. Feature: `sea-orm` (as above).
-botconf-telegram = { git = "https://github.com/propheci/botconf", tag = "v0.16.0", features = ["sea-orm"] }
+botconf-telegram = { git = "https://github.com/propheci/botconf", tag = "v0.20.0", features = ["sea-orm"] }
 # The gRPC service (tonic 0.12) serving a store and its panel to remote
 # clients. Building it needs `protoc` on the PATH.
-botconf-grpc = { git = "https://github.com/propheci/botconf", tag = "v0.16.0" }
+botconf-grpc = { git = "https://github.com/propheci/botconf", tag = "v0.20.0" }
 # Only the messages and the client and server stubs (prost, tonic 0.12), for a
 # client that calls a settings service without the engine or the panel. Building
 # it needs `protoc` on the PATH.
-botconf-proto = { git = "https://github.com/propheci/botconf", tag = "v0.16.0" }
+botconf-proto = { git = "https://github.com/propheci/botconf", tag = "v0.20.0" }
 ```
 
 Minimum Rust: 1.95 for `botconf`, `botconf-derive`, `botconf-tui`,
@@ -333,6 +333,16 @@ command uses, asks `DataSource::open` for the page about that chat and opens
 there instead of the home screen. Over gRPC, a `RenderRequest` without a
 page opens the panel the same way, and `RenderRequest.context` /
 `ActRequest.context` carry it (Go: `settings.Opened()`, `View.Context`).
+
+The host can add its own subcommands to the panel command. When the first
+word is none of the panel's own (`list`, `set`, `help`, …),
+`DataSource::command(viewer, args)` gets everything after the command and
+answers `CommandAnswer::Open(route)` (the panel is posted open on that page),
+`CommandAnswer::Message(text)`, or `None` to leave it to the panel, which
+replies with its usage. `/settings update` could open an `update` page, for
+example. A front end can also map a command of its own to these args, like
+`/update` to `update`. Neither the protocol nor the Go side changes: the
+args already travel as they are.
 
 ### Tokens
 

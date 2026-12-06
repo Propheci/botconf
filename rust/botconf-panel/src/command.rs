@@ -30,6 +30,11 @@ impl<S: Schema> Panel<S> {
     ) -> Result<CommandReply<S>, PanelError> {
         let usage = usage(&self.command);
         let reply = |text: Text| CommandReply::Text { text, change: None };
+        if !OWN_VERBS.contains(&split_word(args).0)
+            && let Some(answer) = self.data_command(args.trim(), viewer).await
+        {
+            return Ok(answer);
+        }
         match parse_action(args) {
             Ok(Action::Panel) => Ok(CommandReply::Panel(self.open(viewer).await)),
             Ok(Action::Help) => Ok(reply(Text::plain(usage))),
@@ -72,6 +77,12 @@ Values are JSON (42, [1, 2], \"text\", {{}}) or plain text.
 Map settings also take per-entry keys, e.g. <map>.<entry>."
     )
 }
+
+/// The subcommands the panel answers itself; any other first word is offered
+/// to the host's data source first ([`crate::DataSource::command`]).
+pub(crate) const OWN_VERBS: [&str; 9] = [
+    "", "list", "reload", "help", "get", "unset", "set", "add", "remove",
+];
 
 pub(crate) fn parse_action(args: &str) -> Result<Action, String> {
     let (verb, rest) = split_word(args);

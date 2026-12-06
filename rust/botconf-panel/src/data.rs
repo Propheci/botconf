@@ -124,6 +124,16 @@ pub enum ActOutcome {
     Message(Text),
 }
 
+/// What a data source makes of a panel command it takes (see
+/// [`DataSource::command`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandAnswer {
+    /// Post the panel open on the page at this route.
+    Open(String),
+    /// Reply with this text.
+    Message(Text),
+}
+
 /// The host's data, for the panel's data pages. An `Err` is a short reason
 /// shown to the viewer.
 pub trait DataSource: Send + Sync + 'static {
@@ -152,6 +162,19 @@ pub trait DataSource: Send + Sync + 'static {
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async { None })
     }
+
+    /// The panel command when its first word is none of the panel's own
+    /// (`list`, `set`, `help`, …): `args` is everything typed after the
+    /// command, trimmed. The host may take it and open a page or reply;
+    /// `None` leaves it to the panel, which answers with its usage. An `Err`
+    /// is replied as a failure. Default: none.
+    fn command<'a>(
+        &'a self,
+        _viewer: &'a DataViewer,
+        _args: &'a str,
+    ) -> BoxFuture<'a, Option<Result<CommandAnswer, String>>> {
+        Box::pin(async { None })
+    }
 }
 
 fn data_viewer(viewer: &Viewer<'_>) -> DataViewer {
@@ -172,6 +195,27 @@ impl<S: Schema> Panel<S> {
             }
         }
         self.render(&Page::Home, viewer).await
+    }
+
+    /// The data source's answer to a panel command that is none of the
+    /// panel's own, when it takes it.
+    pub(crate) async fn data_command(
+        &self,
+        args: &str,
+        viewer: &Viewer<'_>,
+    ) -> Option<crate::CommandReply<S>> {
+        let entry = self.data.as_ref()?;
+        let answer = entry.source.command(&data_viewer(viewer), args).await?;
+        Some(match answer {
+            Ok(CommandAnswer::Open(route)) => {
+                crate::CommandReply::Panel(self.render(&Page::Data(route), viewer).await)
+            }
+            Ok(CommandAnswer::Message(text)) => crate::CommandReply::Text { text, change: None },
+            Err(reason) => crate::CommandReply::Text {
+                text: Text::plain(format!("❌ {reason}")),
+                change: None,
+            },
+        })
     }
 
     /// The home screen's entry button to the data pages, if any.
